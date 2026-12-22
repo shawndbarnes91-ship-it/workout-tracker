@@ -36,6 +36,7 @@ to run: static files on GitHub Pages, data in the Supabase free tier.
 | `js/templates.js` | Template editor |
 | `js/cardio.js` | Run and walking pad logs |
 | `js/prs.js` | Personal records for lifts and runs |
+| `js/trends.js` | Focus areas and strength changes for Stats (pure, tested) |
 | `js/notes.js` | My plan and Ideas lists, kept in two marked rows of `templates` |
 | `js/unsaved.js` | Sync trouble in plain words, the not-saved warning (pure, tested) |
 | `js/walking.js` | Walking totals and the 4 mile goal (pure, tested) |

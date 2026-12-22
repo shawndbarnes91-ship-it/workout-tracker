@@ -1,6 +1,6 @@
-// Stats tab. Opens with the Progress section (check-in, bodyweight, photos), then
-// one time-range picker that drives every chart and percentage below it:
-// 7 days, 30 days, All time, or a custom date range. Data (sync, export) is last.
+// Stats tab, in his order: focus areas, strength, bodyweight, photos. Everything else is
+// behind More, and Data (sync, export) is last. One time-range picker (7 days, 30 days, All
+// time or custom dates) drives every chart below it.
 
 import { all } from './db.js';
 import {
@@ -11,7 +11,8 @@ import { loadLifting, muscleGroupOfSet, sessionsWithSets } from './lifting-data.
 import { loadSupplements, doseText } from './supplements.js';
 import { runPace, runPrIds } from './prs.js';
 import { PRIORITY_GROUPS } from './seed.js';
-import { renderProgress } from './progress.js';
+import { loadProgress, bodySummary, weighIns, renderPhotos } from './progress.js';
+import { focusWeeks, liftTrends } from './trends.js';
 import { exportAll } from './export.js';
 import { configured, getState, syncNow } from './sync.js';
 import { plainError } from './unsaved.js';
@@ -33,6 +34,7 @@ let rangeKey = DEFAULT_RANGE;
 let customFrom = null;
 let customTo = null;
 let strengthEx = null;
+let moreOpen = false;
 let charts = [];
 let rootEl = null;
 let defaultsSet = false;
@@ -150,8 +152,8 @@ export async function render(root) {
   charts = [];
   setChartDefaults();
 
-  const [d, runs, meals, bodyweightRows, supp] = await Promise.all([
-    loadLifting(), all('runs'), all('meals'), all('bodyweight'), loadSupplements(),
+  const [d, runs, meals, bodyweightRows, supp, progress] = await Promise.all([
+    loadLifting(), all('runs'), all('meals'), all('bodyweight'), loadSupplements(), loadProgress(),
   ]);
   const bodyweight = oneBodyweightPerDay(bodyweightRows);
   if (gen !== renderGen) return;
@@ -169,11 +171,8 @@ export async function render(root) {
   clear(root);
   root.append(pageHead({ title: 'Stats' }));
 
-  /* ----- Progress (check-in first) ----- */
-  const progress = h('div', { class: 'stack' });
-  root.append(h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Progress'), progress));
-  await renderProgress(progress, rerender);
-  if (gen !== renderGen) return;
+  /* ----- 1. Focus areas ----- */
+  root.append(focusCard(d));
 
   // Range picker (sticky).
   const picker = h('div', { class: 'range-picker' },
@@ -187,41 +186,18 @@ export async function render(root) {
   }
   root.append(picker, h('p', { class: 'muted small center range-text' }, `${fmtDay(r.start)} to ${fmtDay(r.end)}`));
 
-  /* ----- Estimated burn (calories) ----- */
-  root.append(burnCard(r, d, runs, bodyweight));
-
-  /* ----- Consistency ----- */
-  const mealsIn = meals.filter((m) => inTs(r, m.logged_at));
-  const onPlan = mealsIn.filter((m) => m.on_plan).length;
-  const dietPct = mealsIn.length ? Math.round((onPlan / mealsIn.length) * 100) : null;
-  const sessionsIn = sessionsWithSets(d).filter((s) => inTs(r, s.started_at));
-  const expected = Math.max(1, Math.round(TARGET_PER_WEEK * weeks));
-  root.append(
-    h('div', { class: 'card' },
-      h('div', { class: 'card-title' }, 'Consistency'),
-      h('div', { class: 'two-col' },
-        h('div', null,
-          h('div', { class: 'stat-label' }, 'Diet on plan'),
-          h('div', { class: 'big-stat' }, dietPct == null ? '-' : `${dietPct}%`),
-          h('div', { class: 'muted small' }, mealsIn.length ? `${onPlan} of ${plural(mealsIn.length, 'meal')}` : 'No meals in range')),
-        h('div', null,
-          h('div', { class: 'stat-label' }, 'Training'),
-          h('div', { class: 'big-stat' }, plural(sessionsIn.length, 'session')),
-          h('div', { class: 'muted small' }, `Goal ${TARGET_PER_WEEK} a week, so ${expected} in this range`))
-      )
-    )
-  );
-
-  /* ----- Strength (e1RM per exercise, PRs marked) ----- */
+  /* ----- 2. Strength (e1RM per exercise, PRs marked) ----- */
   const usedEx = new Map();
   for (const s of d.sets) {
     const t = ts(s.logged_at);
     if (!usedEx.has(s.exercise_id) || usedEx.get(s.exercise_id) < t) usedEx.set(s.exercise_id, t);
   }
   const exList = sortBy([...usedEx.keys()].filter((id) => d.exById.has(id)), (id) => usedEx.get(id), true);
-  if (!exList.includes(strengthEx)) strengthEx = exList[0] || null;
-  root.append(chartCard('Strength over time', 'Estimated one-rep max (Epley). PRs are highlighted.', (card) => {
+  if (!exList.includes(strengthEx)) strengthEx = (liftTrends(d.sets, d.exById, r.start, r.end)[0] || {}).id || exList[0] || null;
+  root.append(chartCard('Strength over time', 'Change in estimated one-rep max in this range. Tap a lift for its chart.', (card) => {
     if (!exList.length) return card.append(emptyNote('Log some sets to see strength trends.'));
+    const trends = liftTrends(d.sets, d.exById, r.start, r.end);
+    if (trends.length) card.append(liftList(trends.slice(0, 8)));
     const sel = h('select', { class: 'input', value: strengthEx, 'aria-label': 'Exercise' }, exList.map((id) => h('option', { value: id }, d.exById.get(id).name)));
     sel.addEventListener('change', () => { strengthEx = sel.value; rerender(); });
     card.append(sel);
@@ -274,121 +250,10 @@ export async function render(root) {
     });
   }));
 
-  /* ----- Weekly working sets per muscle group ----- */
-  const setsIn = d.sets.filter((s) => inTs(r, s.logged_at));
-  const groupCounts = new Map();
-  for (const g of PRIORITY_GROUPS) groupCounts.set(g, 0);
-  for (const s of setsIn) {
-    const g = muscleGroupOfSet(d, s);
-    groupCounts.set(g, (groupCounts.get(g) || 0) + 1);
-  }
-  const perWeek = spanDays >= 7;
-  const groupRows = [...groupCounts.entries()]
-    .map(([g, n]) => ({ g, v: perWeek ? round1(n / weeks) : n, priority: PRIORITY_GROUPS.includes(g) }))
-    .sort((a, b) => (b.priority - a.priority) || (b.v - a.v));
-  root.append(chartCard(
-    perWeek ? 'Weekly working sets per muscle group' : 'Working sets per muscle group',
-    `${perWeek ? 'Average sets per week in the range' : 'Total sets in the range'}. White bars are priority groups.`,
-    (card) => {
-      if (!setsIn.length) card.append(emptyNote('No sets in this range yet. Priority groups: ' + PRIORITY_GROUPS.join(', ') + '.'));
-      makeChart(canvasIn(card, Math.max(180, groupRows.length * 30)), {
-        type: 'bar',
-        data: {
-          labels: groupRows.map((x) => (x.priority ? `${x.g} (priority)` : x.g)),
-          datasets: [{
-            label: perWeek ? 'Sets per week' : 'Sets',
-            data: groupRows.map((x) => x.v),
-            backgroundColor: groupRows.map((x) => (x.priority ? '#ffffff' : GREY)),
-            borderRadius: 4,
-          }],
-        },
-        options: {
-          indexAxis: 'y',
-          scales: { x: { beginAtZero: true, grid: { color: '#161616' } }, y: { grid: { display: false } } },
-          plugins: { legend: { display: false } },
-        },
-      });
-    }
-  ));
-
-  /* ----- Runs: distance and pace (runs only) ----- */
-  const runPRs = runPrIds(runs);
-  const runsIn = sortBy(runs.filter((x) => x.type === 'run' && inDay(r, x.date)), (x) => x.date);
-  root.append(chartCard('Runs', 'Distance and pace, runs only (walking pad does not affect pace). PRs highlighted.', (card) => {
-    if (!runsIn.length) return card.append(emptyNote('No runs in this range.'));
-    const at = (x) => dayStartMs(x.date) + DAY_MS / 2;
-    makeChart(canvasIn(card), {
-      type: 'line',
-      data: {
-        datasets: [
-          {
-            label: 'Distance (mi)',
-            data: runsIn.map((x) => ({ x: at(x), y: round2(x.distance_mi), pr: runPRs.has(x.id) })),
-            borderColor: '#ffffff',
-            yAxisID: 'y',
-            pointBackgroundColor: (c) => (c.raw && c.raw.pr ? GOLD : '#ffffff'),
-            pointBorderColor: (c) => (c.raw && c.raw.pr ? GOLD : '#ffffff'),
-            pointRadius: (c) => (c.raw && c.raw.pr ? 6 : 3),
-          },
-          {
-            label: 'Pace (min/mi)',
-            data: runsIn.filter((x) => runPace(x)).map((x) => ({ x: at(x), y: Math.round(runPace(x)), pr: runPRs.has(x.id) })),
-            borderColor: GREY,
-            borderDash: [5, 4],
-            yAxisID: 'y1',
-            pointBackgroundColor: (c) => (c.raw && c.raw.pr ? GOLD : GREY),
-            pointBorderColor: (c) => (c.raw && c.raw.pr ? GOLD : GREY),
-            pointRadius: (c) => (c.raw && c.raw.pr ? 6 : 3),
-          },
-        ],
-      },
-      options: {
-        parsing: false,
-        scales: {
-          x: timeScale(r),
-          y: { position: 'left', beginAtZero: true, title: { display: true, text: 'mi' }, grid: { color: '#161616' } },
-          y1: { position: 'right', reverse: true, title: { display: true, text: 'pace' }, ticks: { callback: paceTick }, grid: { display: false } },
-        },
-        plugins: {
-          tooltip: {
-            callbacks: {
-              title: (items) => fmtDay(items[0].raw.x),
-              label: (c) => (c.dataset.yAxisID === 'y1' ? `Pace ${fmtPace(c.raw.y)}` : `${c.raw.y} mi`) + (c.raw.pr ? ' PR' : ''),
-            },
-          },
-        },
-      },
-    });
-  }));
-
-  /* ----- Total weekly miles (runs + walking pad) ----- */
-  root.append(chartCard('Weekly miles', 'Runs and walking pad combined.', (card) => {
-    const cardioIn = runs.filter((x) => inDay(r, x.date));
-    if (!cardioIn.length) return card.append(emptyNote('No cardio in this range.'));
-    const first = startOfWeek(new Date(r.start));
-    const weeksList = [];
-    for (let w = first; w.getTime() <= r.end && weeksList.length < 160; w = addDays(w, 7)) weeksList.push(w);
-    const sum = (type, w) => cardioIn
-      .filter((x) => x.type === type && x.date >= dateStr(w) && x.date < dateStr(addDays(w, 7)))
-      .reduce((a, x) => a + (Number(x.distance_mi) || 0), 0);
-    makeChart(canvasIn(card), {
-      type: 'bar',
-      data: {
-        labels: weeksList.map((w) => fmtShortDay(w)),
-        datasets: [
-          { label: 'Runs', data: weeksList.map((w) => round2(sum('run', w))), backgroundColor: '#ffffff', stack: 'm' },
-          { label: 'Walking pad', data: weeksList.map((w) => round2(sum('walking_pad', w))), backgroundColor: GREY, stack: 'm' },
-        ],
-      },
-      options: {
-        scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, grid: { color: '#161616' } } },
-        plugins: { tooltip: { callbacks: { title: (items) => `Week of ${items[0].label}`, label: (c) => `${c.dataset.label}: ${c.raw} mi` } } },
-      },
-    });
-  }));
-
-  /* ----- Bodyweight with supplement dose-change markers ----- */
-  root.append(chartCard('Bodyweight', 'Dashed lines mark supplement dose or schedule changes.', (card) => {
+  /* ----- 3. Bodyweight with supplement dose-change markers ----- */
+  root.append(chartCard('Bodyweight', '', (card) => {
+    card.append(bodySummary(progress, rerender));
+    const start = bodyweight[bodyweight.length - 1];
     const bwIn = sortBy(bodyweight.filter((b) => inDay(r, b.date)), (b) => b.date);
     const suppById = new Map(supp.supps.map((s) => [s.id, s]));
     const markers = sortBy(supp.versions.filter((v) => inTs(r, v.effective_from) && suppById.has(v.supplement_id)), (v) => ts(v.effective_from))
@@ -409,13 +274,22 @@ export async function render(root) {
             pointBackgroundColor: '#ffffff',
             pointRadius: 3,
             tension: 0.2,
+          }, {
+            // The first weigh-in as a flat line, so it shows in every range.
+            label: `Start, ${fmtShortDay(dayStartMs(start.date))}`,
+            data: [{ x: r.start, y: round1(start.weight_lb) }, { x: r.end, y: round1(start.weight_lb) }],
+            borderColor: GREY,
+            borderDash: [5, 4],
+            borderWidth: 2,
+            pointRadius: 0,
+            pointHitRadius: 0,
           }],
         },
         options: {
           parsing: false,
           scales: { x: timeScale(r), y: { grid: { color: '#161616' } } },
           plugins: {
-            legend: { display: false },
+            legend: { display: true },
             doseMarkers: { items: markers },
             tooltip: { callbacks: { title: (items) => fmtDay(items[0].raw.x), label: (c) => `${c.raw.y} lb` } },
           },
@@ -424,6 +298,7 @@ export async function render(root) {
       });
     }
     if (markers.length) {
+      card.append(h('div', { class: 'muted small' }, 'Upright dashed lines mark supplement changes.'));
       const byDay = new Map();
       for (const m of markers) {
         if (!byDay.has(m.x)) byDay.set(m.x, { when: m.when, labels: [] });
@@ -433,8 +308,188 @@ export async function render(root) {
     }
   }));
 
+  /* ----- 4. Photos ----- */
+  const photos = h('div', { class: 'stack' });
+  root.append(h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'Photos'), photos));
+  renderPhotos(photos, progress, rerender);
+
+  /* ----- Everything else ----- */
+  root.append(h('button', {
+    type: 'button', class: 'btn btn-secondary block', 'aria-expanded': moreOpen ? 'true' : 'false',
+    onclick: () => { moreOpen = !moreOpen; rerender(); },
+  }, moreOpen ? 'Show less' : 'More: calories, cardio, diet, all muscle groups'));
+  if (moreOpen) {
+    const more = h('div', { class: 'stack-lg' });
+    root.append(more);
+    /* ----- Consistency ----- */
+    const mealsIn = meals.filter((m) => inTs(r, m.logged_at));
+    const onPlan = mealsIn.filter((m) => m.on_plan).length;
+    const dietPct = mealsIn.length ? Math.round((onPlan / mealsIn.length) * 100) : null;
+    const sessionsIn = sessionsWithSets(d).filter((s) => inTs(r, s.started_at));
+    const expected = Math.max(1, Math.round(TARGET_PER_WEEK * weeks));
+    more.append(
+      h('div', { class: 'card' },
+        h('div', { class: 'card-title' }, 'Consistency'),
+        h('div', { class: 'two-col' },
+          h('div', null,
+            h('div', { class: 'stat-label' }, 'Diet on plan'),
+            h('div', { class: 'big-stat' }, dietPct == null ? '-' : `${dietPct}%`),
+            h('div', { class: 'muted small' }, mealsIn.length ? `${onPlan} of ${plural(mealsIn.length, 'meal')}` : 'No meals in range')),
+          h('div', null,
+            h('div', { class: 'stat-label' }, 'Training'),
+            h('div', { class: 'big-stat' }, plural(sessionsIn.length, 'session')),
+            h('div', { class: 'muted small' }, `Goal ${TARGET_PER_WEEK} a week, so ${expected} in this range`))
+        )
+      )
+    );
+
+    /* ----- Estimated burn (calories) ----- */
+    more.append(burnCard(r, d, runs, bodyweight));
+
+    /* ----- Weekly working sets per muscle group ----- */
+    const setsIn = d.sets.filter((s) => inTs(r, s.logged_at));
+    const groupCounts = new Map();
+    for (const g of PRIORITY_GROUPS) groupCounts.set(g, 0);
+    for (const s of setsIn) {
+      const g = muscleGroupOfSet(d, s);
+      groupCounts.set(g, (groupCounts.get(g) || 0) + 1);
+    }
+    const perWeek = spanDays >= 7;
+    const groupRows = [...groupCounts.entries()]
+      .map(([g, n]) => ({ g, v: perWeek ? round1(n / weeks) : n, priority: PRIORITY_GROUPS.includes(g) }))
+      .sort((a, b) => (b.priority - a.priority) || (b.v - a.v));
+    more.append(chartCard(
+      perWeek ? 'Weekly working sets per muscle group' : 'Working sets per muscle group',
+      `${perWeek ? 'Average sets per week in the range' : 'Total sets in the range'}. White bars are priority groups.`,
+      (card) => {
+        if (!setsIn.length) card.append(emptyNote('No sets in this range yet. Priority groups: ' + PRIORITY_GROUPS.join(', ') + '.'));
+        makeChart(canvasIn(card, Math.max(180, groupRows.length * 30)), {
+          type: 'bar',
+          data: {
+            labels: groupRows.map((x) => (x.priority ? `${x.g} (priority)` : x.g)),
+            datasets: [{
+              label: perWeek ? 'Sets per week' : 'Sets',
+              data: groupRows.map((x) => x.v),
+              backgroundColor: groupRows.map((x) => (x.priority ? '#ffffff' : GREY)),
+              borderRadius: 4,
+            }],
+          },
+          options: {
+            indexAxis: 'y',
+            scales: { x: { beginAtZero: true, grid: { color: '#161616' } }, y: { grid: { display: false } } },
+            plugins: { legend: { display: false } },
+          },
+        });
+      }
+    ));
+
+    /* ----- Runs: distance and pace (runs only) ----- */
+    const runPRs = runPrIds(runs);
+    const runsIn = sortBy(runs.filter((x) => x.type === 'run' && inDay(r, x.date)), (x) => x.date);
+    more.append(chartCard('Runs', 'Distance and pace, runs only. PRs highlighted.', (card) => {
+      if (!runsIn.length) return card.append(emptyNote('No runs in this range.'));
+      const at = (x) => dayStartMs(x.date) + DAY_MS / 2;
+      makeChart(canvasIn(card), {
+        type: 'line',
+        data: {
+          datasets: [
+            {
+              label: 'Distance (mi)',
+              data: runsIn.map((x) => ({ x: at(x), y: round2(x.distance_mi), pr: runPRs.has(x.id) })),
+              borderColor: '#ffffff',
+              yAxisID: 'y',
+              pointBackgroundColor: (c) => (c.raw && c.raw.pr ? GOLD : '#ffffff'),
+              pointBorderColor: (c) => (c.raw && c.raw.pr ? GOLD : '#ffffff'),
+              pointRadius: (c) => (c.raw && c.raw.pr ? 6 : 3),
+            },
+            {
+              label: 'Pace (min/mi)',
+              data: runsIn.filter((x) => runPace(x)).map((x) => ({ x: at(x), y: Math.round(runPace(x)), pr: runPRs.has(x.id) })),
+              borderColor: GREY,
+              borderDash: [5, 4],
+              yAxisID: 'y1',
+              pointBackgroundColor: (c) => (c.raw && c.raw.pr ? GOLD : GREY),
+              pointBorderColor: (c) => (c.raw && c.raw.pr ? GOLD : GREY),
+              pointRadius: (c) => (c.raw && c.raw.pr ? 6 : 3),
+            },
+          ],
+        },
+        options: {
+          parsing: false,
+          scales: {
+            x: timeScale(r),
+            y: { position: 'left', beginAtZero: true, title: { display: true, text: 'mi' }, grid: { color: '#161616' } },
+            y1: { position: 'right', reverse: true, title: { display: true, text: 'pace' }, ticks: { callback: paceTick }, grid: { display: false } },
+          },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                title: (items) => fmtDay(items[0].raw.x),
+                label: (c) => (c.dataset.yAxisID === 'y1' ? `Pace ${fmtPace(c.raw.y)}` : `${c.raw.y} mi`) + (c.raw.pr ? ' PR' : ''),
+              },
+            },
+          },
+        },
+      });
+    }));
+
+    /* ----- Total weekly miles (runs + walking pad) ----- */
+    more.append(chartCard('Weekly miles', 'Runs and walks combined.', (card) => {
+      const cardioIn = runs.filter((x) => inDay(r, x.date));
+      if (!cardioIn.length) return card.append(emptyNote('No cardio in this range.'));
+      const first = startOfWeek(new Date(r.start));
+      const weeksList = [];
+      for (let w = first; w.getTime() <= r.end && weeksList.length < 160; w = addDays(w, 7)) weeksList.push(w);
+      const sum = (type, w) => cardioIn
+        .filter((x) => x.type === type && x.date >= dateStr(w) && x.date < dateStr(addDays(w, 7)))
+        .reduce((a, x) => a + (Number(x.distance_mi) || 0), 0);
+      makeChart(canvasIn(card), {
+        type: 'bar',
+        data: {
+          labels: weeksList.map((w) => fmtShortDay(w)),
+          datasets: [
+            { label: 'Runs', data: weeksList.map((w) => round2(sum('run', w))), backgroundColor: '#ffffff', stack: 'm' },
+            { label: 'Walks', data: weeksList.map((w) => round2(sum('walking_pad', w))), backgroundColor: GREY, stack: 'm' },
+          ],
+        },
+        options: {
+          scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, grid: { color: '#161616' } } },
+          plugins: { tooltip: { callbacks: { title: (items) => `Week of ${items[0].label}`, label: (c) => `${c.dataset.label}: ${c.raw} mi` } } },
+        },
+      });
+    }));
+    more.append(h('div', { class: 'card' }, h('div', { class: 'card-title' }, 'All weigh-ins'), weighIns(progress, rerender)));
+  }
+
   /* ----- Data ----- */
   root.append(dataCard());
+}
+
+/* ---------- focus areas and strength ---------- */
+
+/** Sets in the last 7 days for each focus area, against his usual week. */
+function focusCard(d) {
+  const areas = focusWeeks(d.sets, (s) => muscleGroupOfSet(d, s));
+  const top = Math.max(1, ...areas.map((a) => Math.max(a.week, a.usual || 0)));
+  return h('div', { class: 'card stack' },
+    h('div', null, h('div', { class: 'card-title' }, 'Focus areas'), h('div', { class: 'muted small' }, 'Sets in the last 7 days')),
+    areas.map((a) => h('div', { class: 'focus-row' },
+      h('div', { class: 'focus-line' },
+        h('span', { class: 'strong grow' }, a.name),
+        h('span', { class: 'muted small' }, a.usual == null ? '' : `usually ${a.usual}`),
+        h('span', { class: 'focus-n' }, String(a.week))),
+      h('div', { class: 'walk-bar', 'aria-hidden': 'true' }, h('span', { style: { width: `${(a.week / top) * 100}%` } })))),
+    h('p', { class: 'muted small' }, 'Usual is the average week over the 4 weeks before. Upper back counts rows and pulldowns.'));
+}
+
+/** One row per lift: latest best set and the change across the range. Tap one for its chart. */
+function liftList(rows) {
+  return h('div', { class: 'list' }, rows.map((x) => h('button', {
+    type: 'button', class: 'list-row', 'aria-pressed': x.id === strengthEx ? 'true' : 'false',
+    onclick: () => { strengthEx = x.id; rerender(); },
+  },
+  h('span', { class: 'grow' }, h('span', { class: 'row-title' }, x.name), h('span', { class: 'row-sub' }, `Last best ${round2(x.last.w)} × ${x.last.r}`)),
+  h('span', { class: 'lift-change' + (x.change > 0 ? ' up' : '') }, x.change ? `${x.change > 0 ? '+' : '−'}${Math.abs(x.change)} lb` : 'Same'))));
 }
 
 /* ---------- calories ---------- */
@@ -492,7 +547,7 @@ function burnCard(r, d, runs, bodyweight) {
     });
   }
   card.append(h('p', { class: 'muted small' },
-    `An estimate from your latest bodyweight${hasResting ? ' and body fat' : ''} and the training you log. ${hasResting ? `Resting uses Katch-McArdle times ${NEAT_FACTOR} for light daily movement. ` : ''}Active counts lifting time, runs and walking pad.`));
+    `An estimate from your latest bodyweight${hasResting ? ' and body fat' : ''} and the training you log. ${hasResting ? `Resting uses Katch-McArdle times ${NEAT_FACTOR} for light daily movement. ` : ''}Active counts lifting time, runs and walks.`));
   return card;
 }
 

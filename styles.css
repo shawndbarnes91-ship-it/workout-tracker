@@ -1074,3 +1074,11 @@ body.toast-on { --toast-h: 88px; }
 /* ---------- diet: my plan, ideas ---------- */
 .note-lines { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .just-logged { border-top: 1px solid var(--hairline); padding-top: 12px; }
+
+/* ---------- stats: focus areas, lifts ---------- */
+.focus-row { display: flex; flex-direction: column; gap: 6px; }
+.focus-line { display: flex; align-items: baseline; gap: 12px; }
+.focus-n { min-width: 28px; text-align: right; font-size: var(--t-title); font-weight: 700; font-variant-numeric: tabular-nums; }
+.lift-change { flex: none; font-weight: 600; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.lift-change.up { color: var(--fg); }
+.list-row[aria-pressed='true'] .row-title { color: var(--accent); }

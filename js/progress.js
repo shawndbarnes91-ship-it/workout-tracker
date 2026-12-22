@@ -1,5 +1,5 @@
-// Progress section (inside Stats): weekly check-in with front, side and back photos
-// plus bodyweight, bodyweight (and optional body fat %) on its own any day, the body
+// Bodyweight and photo sections (inside Stats): weekly check-in with front, side and back
+// photos plus bodyweight, bodyweight (and optional body fat %) on its own any day, the body
 // profile, and a side-by-side compare view. Progress photos are compressed and kept
 // permanently.
 
@@ -66,13 +66,46 @@ function readBf(input) {
   return v == null ? undefined : v;
 }
 
-/** Renders the Progress section into container; onChange re-renders the whole Stats tab. */
-export async function renderProgress(container, onChange) {
-  const data = await loadProgress();
+/** Where he started and where he is now; the first weigh-in shows whatever range is picked. */
+export function bodySummary(data, onChange) {
+  const latestBw = data.bodyweight[0];
+  const firstBw = data.bodyweight[data.bodyweight.length - 1];
+  const latestBf = data.bodyweight.find((b) => normBodyFat(b.body_fat_pct) != null);
+  const moved = latestBw ? Math.round((latestBw.weight_lb - firstBw.weight_lb) * 10) / 10 : 0;
+  const stat = (label, value, sub) => h('div', null, h('div', { class: 'stat-label' }, label), h('div', { class: 'big-stat' }, value), h('div', { class: 'muted small' }, sub));
+  return h('div', { class: 'stack' },
+    latestBw
+      ? [
+        h('div', { class: 'two-col' },
+          stat('Start', `${fmtLb(firstBw.weight_lb)} lb`, fmtDay(firstBw.date)),
+          stat('Now', `${fmtLb(latestBw.weight_lb)} lb`, fmtDay(latestBw.date))),
+        h('div', { class: 'muted small' }, [
+          firstBw === latestBw ? 'Your first weigh-in is the starting point.' : `${moved > 0 ? 'Up' : moved < 0 ? 'Down' : 'No change'}${moved ? ` ${fmtLb(Math.abs(moved))} lb` : ''} since the start.`,
+          latestBf ? `Body fat ${normBodyFat(latestBf.body_fat_pct)}% on ${fmtDay(latestBf.date)}.` : null].filter(Boolean).join(' ')),
+      ]
+      : h('p', { class: 'muted small' }, 'No bodyweight yet. Log it any day, or with a weekly check-in.'),
+    h('div', { class: 'row gap' },
+      h('button', { type: 'button', class: 'btn btn-secondary grow btn-stack', onclick: () => openBodyweight(data, onChange) }, icon('scale'), 'Log weight'),
+      h('button', { type: 'button', class: 'btn btn-secondary grow btn-stack', onclick: () => openProfile(data, onChange) }, icon('ruler'), 'Body profile')));
+}
+
+/** Every weigh-in, tap one to edit it. */
+export function weighIns(data, onChange) {
+  if (!data.bodyweight.length) return emptyNote('No bodyweight entries yet.');
+  return h('div', { class: 'list' }, data.bodyweight.map((b) =>
+    h('button', { type: 'button', class: 'list-row nav', onclick: () => openBodyweight(data, onChange, b) },
+      h('span', { class: 'grow' },
+        h('span', { class: 'row-title' }, fmtDay(b.date)),
+        normBodyFat(b.body_fat_pct) != null
+          ? h('span', { class: 'row-sub' }, h('span', null, `${normBodyFat(b.body_fat_pct)}% body fat`))
+          : null),
+      h('span', { class: 'trail strong' }, `${fmtLb(b.weight_lb)} lb`))));
+}
+
+/** Check-in, compare and past photos. onChange re-renders the whole Stats tab. */
+export function renderPhotos(container, data, onChange) {
   clear(container);
   const dates = checkinDates(data.photos);
-  const latestBw = data.bodyweight[0];
-  const latestBf = data.bodyweight.find((b) => normBodyFat(b.body_fat_pct) != null);
   const sinceCheckin = dates.length ? daysBetween(dates[0], todayStr()) : null;
 
   add(container,
@@ -81,20 +114,7 @@ export async function renderProgress(container, onChange) {
         h('span', { class: 'hint-icon' }, icon('camera')),
         h('p', { class: 'grow' }, sinceCheckin == null ? 'Check-in due: photos + weight. Your first one sets the baseline.' : `Check-in due: photos + weight. Last one was ${sinceCheckin} days ago.`))
       : null,
-    latestBw ? h('div', { class: 'two-col' },
-      h('div', null,
-        h('div', { class: 'stat-label' }, 'Latest bodyweight'),
-        h('div', { class: 'big-stat' }, `${fmtLb(latestBw.weight_lb)} lb`),
-        h('div', { class: 'muted small' }, fmtDay(latestBw.date))),
-      h('div', null,
-        h('div', { class: 'stat-label' }, 'Body fat'),
-        h('div', { class: 'big-stat' }, latestBf ? `${normBodyFat(latestBf.body_fat_pct)}%` : '-'),
-        h('div', { class: 'muted small' }, latestBf ? fmtDay(latestBf.date) : 'Not logged yet'))) : h('p', { class: 'muted small' }, 'No bodyweight yet. Log it any day, or with a weekly check-in.'),
-    h('button', { type: 'button', class: 'btn btn-primary block', onclick: () => openCheckin(data, onChange) }, icon('camera'), 'Weekly check-in'),
-    h('div', { class: 'row gap' },
-      h('button', { type: 'button', class: 'btn btn-secondary grow btn-stack', onclick: () => openBodyweight(data, onChange) }, icon('scale'), 'Log weight'),
-      h('button', { type: 'button', class: 'btn btn-secondary grow btn-stack', onclick: () => openProfile(data, onChange) }, icon('ruler'), 'Body profile')
-    )
+    h('button', { type: 'button', class: 'btn btn-primary block', onclick: () => openCheckin(data, onChange) }, icon('camera'), 'Weekly check-in')
   );
 
   // Compare view.
@@ -143,20 +163,6 @@ export async function renderProgress(container, onChange) {
           photoImg(p.photo_path, 'meal-thumb', `${p.angle} photo`),
           h('div', { class: 'meal-meta' }, h('span', null, angleLabel(p.angle))))))
     );
-  }
-
-  // Bodyweight entries.
-  container.append(h('div', { class: 'section-label' }, 'Bodyweight log'));
-  if (!data.bodyweight.length) container.append(emptyNote('No bodyweight entries yet.'));
-  else {
-    container.append(h('div', { class: 'card list' }, data.bodyweight.slice(0, 20).map((b) =>
-      h('button', { type: 'button', class: 'list-row nav', onclick: () => openBodyweight(data, onChange, b) },
-        h('span', { class: 'grow' },
-          h('span', { class: 'row-title' }, fmtDay(b.date)),
-          normBodyFat(b.body_fat_pct) != null
-            ? h('span', { class: 'row-sub' }, h('span', null, `${normBodyFat(b.body_fat_pct)}% body fat`))
-            : null),
-        h('span', { class: 'trail strong' }, `${fmtLb(b.weight_lb)} lb`)))));
   }
 }
 
@@ -219,10 +225,21 @@ function openCheckin(data, onChange) {
         slotsWrap.append(h('div', { class: 'checkin-slot' },
           h('div', { class: 'strong' }, angleLabel(angle)),
           p ? h('img', { class: 'meal-thumb', src: p.url, alt: `${angle} preview` }) : h('div', { class: 'meal-thumb photo-missing' }, 'No photo'),
-          h('button', { type: 'button', class: 'btn btn-secondary block small-btn', 'aria-label': `Take ${angle} photo`, onclick: () => pick(angle, true) }, 'Take'),
+          h('button', { type: 'button', class: 'btn btn-secondary block small-btn', 'aria-label': `Take ${angle} photo`, onclick: () => take(angle) }, 'Take'),
           h('button', { type: 'button', class: 'btn btn-secondary block small-btn', 'aria-label': `Choose ${angle} photo`, onclick: () => pick(angle, false) }, 'Choose')
         ));
       }
+    };
+    // The last photo of that angle comes first, so the new one can match it.
+    const take = (angle) => {
+      const last = sortBy(data.photos.filter((p) => p.angle === angle), (p) => p.checkin_date, true)[0];
+      if (!last) return pick(angle, true);
+      return openSheet(`${angleLabel(angle)} photo`, (b, sheet) => {
+        b.append(
+          h('p', { class: 'strong' }, 'Same spot, distance and light.'),
+          photoImg(last.photo_path, 'photo photo-preview', `Last ${angle} photo`),
+          h('button', { type: 'button', class: 'btn btn-primary block', onclick: () => { pick(angle, true); sheet.close(); } }, icon('camera'), 'Take photo'));
+      }, { subtitle: `Last time, ${fmtDay(last.checkin_date)}` });
     };
     const pick = async (angle, camera) => {
       const f = await pickImage({ camera });
