@@ -122,8 +122,19 @@ export function planIncline({ exercises, template_slots }) {
   };
 }
 
+export const SPLIT_TS = '2026-12-22T05:12:00.000Z';
+
+/** He wants no supersets: every exercise in A and B is its own slot. Never group slots by default (pure). */
+export function planNoSupersets({ template_slots }) {
+  return {
+    template_slots: template_slots
+      .filter((s) => !s.deleted && s.superset_group != null && (s.template_id === TEMPLATE_A || s.template_id === TEMPLATE_B) && Date.parse(s.updated_at) < Date.parse(SPLIT_TS))
+      .map((s) => ({ ...s, superset_group: null, updated_at: SPLIT_TS })),
+  };
+}
+
 // In order; each runs once per device.
-const UPDATES = [[V2_KEY, planV2], ['update_incline', planIncline]];
+export const UPDATES = [[V2_KEY, planV2], ['update_incline', planIncline], ['update_no_supersets', planNoSupersets]];
 
 /** Runs what this device has not run yet. Waits while a workout is open, so its slots never change midway. */
 export async function runUpdates() {

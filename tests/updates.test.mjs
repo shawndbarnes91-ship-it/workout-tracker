@@ -1,7 +1,7 @@
 // Run with: node tests/updates.test.mjs   (no dependencies)
 import assert from 'node:assert/strict';
 import { seedRows, fid, TEMPLATE_A, TEMPLATE_B } from '../js/seed.js';
-import { planV2, planIncline, V2_TS, RETIRED_A, ARCHIVE_COUNT } from '../js/updates.js';
+import { UPDATES, planV2, planIncline, V2_TS, RETIRED_A, ARCHIVE_COUNT } from '../js/updates.js';
 
 const t = (name, fn) => { fn(); console.log('ok', name); };
 const later = '2027-01-01T00:00:00.000Z';
@@ -72,4 +72,18 @@ t('Workout A starts with Incline Dumbbell Press; B and everything else stay', ()
   assert.ok(Object.values(planV2(a)).every((rows) => !rows.length));
   const byHand = { ...v2, template_slots: v2.template_slots.map((x) => (x.id === fid('b', 21) ? { ...x, default_exercise_id: fid('e', 41) } : x)) };
   assert.equal(planIncline(byHand).template_slots.length, 0);
+});
+
+t('after every update A and B have no supersets, same order, sets and targets, 28 sets each', () => {
+  let a = start();
+  const v2 = apply(a, planV2(a));
+  for (const [, planOf] of UPDATES) a = apply(a, planOf(a));
+  const shape = (s, tpl) => s.template_slots.filter((x) => x.template_id === tpl).sort((x, y) => x.position - y.position).map((x) => [x.id, x.position, x.sets, x.target_reps]);
+  for (const tpl of [TEMPLATE_A, TEMPLATE_B]) {
+    const slots = a.template_slots.filter((x) => x.template_id === tpl);
+    assert.ok(slots.every((x) => x.superset_group === null));
+    assert.equal(slots.reduce((n, x) => n + x.sets, 0), 28);
+    assert.deepEqual(shape(a, tpl), shape(v2, tpl));
+  }
+  for (const [, planOf] of UPDATES) assert.ok(Object.values(planOf(a)).every((rows) => !rows.length));
 });
