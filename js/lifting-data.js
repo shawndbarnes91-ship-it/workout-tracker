@@ -1,7 +1,7 @@
 // Shared lifting data: loads the workout tables and answers the questions the
 // screens ask (exercises in a category, last time for an exercise, next template).
 
-import { all } from './db.js';
+import { all, getMeta } from './db.js';
 import { sortBy, ts } from './util.js';
 import { TEMPLATE_A, TEMPLATE_B } from './seed.js';
 
@@ -14,12 +14,14 @@ export const LOAD_TYPES = [
 ];
 
 export const loadLabel = (t) => ({ plates: 'lb total', machine: 'lb', dumbbell: 'lb each', cable: 'lb', bodyweight: 'added lb' }[t] || 'lb');
-export const loadStep = (t) => (t === 'cable' ? 2.5 : 5);
+
+/** When each slot's default exercise was last set by hand: { slotId: ISO time } (this device). */
+export const SLOT_DEFAULTS_KEY = 'slot_defaults_set';
 
 export async function loadLifting() {
-  const [categories, exercises, links, templates, slots, sessions, sets] = await Promise.all([
+  const [categories, exercises, links, templates, slots, sessions, sets, slotDefaults] = await Promise.all([
     all('categories'), all('exercises'), all('exercise_categories'), all('templates'),
-    all('template_slots'), all('sessions'), all('sets'),
+    all('template_slots'), all('sessions'), all('sets'), getMeta(SLOT_DEFAULTS_KEY, {}),
   ]);
   const d = {
     categories: [...categories].sort((a, b) =>
@@ -30,6 +32,7 @@ export async function loadLifting() {
     slots,
     sessions,
     sets,
+    slotDefaults: slotDefaults || {},
   };
   d.exById = new Map(exercises.map((e) => [e.id, e]));
   d.catById = new Map(categories.map((c) => [c.id, c]));
@@ -87,31 +90,6 @@ export function templateLabel(d, templateId) {
 }
 
 /**
- * Sets from the last earlier session that used this exercise. If that session used it in
- * the same slot, only those sets are returned, so two slots with one exercise stay apart.
- */
-export function lastTime(d, exerciseId, currentSessionId, slotId) {
-  const prior = d.sets.filter((s) => s.exercise_id === exerciseId && s.session_id !== currentSessionId);
-  if (!prior.length) return null;
-  const latest = prior.reduce((a, b) => (ts(b.logged_at) > ts(a.logged_at) ? b : a));
-  const sessionSets = prior.filter((s) => s.session_id === latest.session_id);
-  const sameSlot = slotId ? sessionSets.filter((s) => s.slot_id === slotId) : [];
-  const list = (sameSlot.length ? sameSlot : sessionSets).sort((a, b) => (a.set_number - b.set_number) || (ts(a.logged_at) - ts(b.logged_at)));
-  const session = d.sessionById.get(latest.session_id);
-  return { sets: list, when: session ? session.started_at : latest.logged_at };
-}
-
-/** Heaviest set; ties go to more reps. */
-export function topSet(sets) {
-  let top = null;
-  for (const s of sets) {
-    const w = Number(s.weight_lb) || 0;
-    if (!top || w > top.weight_lb || (w === top.weight_lb && s.reps > top.reps)) top = s;
-  }
-  return top;
-}
-
-/**
  * A session's extras_json holds two kinds of entries: plain exercise ids (exercises
  * added to that session) and today-only changes to a slot, stored as objects:
  * { slot: <slot id or "x:<exercise id>">, swap?: <exercise id>, skip?: true, sets?: <n> }.
@@ -148,18 +126,14 @@ export function planJson(plan) {
 }
 
 /**
- * The exercise most recently used in this slot in an earlier session. Sessions where the
- * slot was swapped are ignored, so a swap lasts that day only.
+ * The exercise last logged in this slot in an earlier session, swaps included, so a slot
+ * keeps the choice made there. A default set by hand in Templates since then wins instead.
  */
 export function lastExerciseForSlot(d, slotId, currentSessionId) {
-  const swapped = new Set();
-  for (const s of d.sessions) {
-    const t = sessionPlan(s).tweaks.get(slotId);
-    if (t && t.swap) swapped.add(s.id);
-  }
-  const prior = d.sets.filter((s) => s.slot_id === slotId && s.session_id !== currentSessionId && !swapped.has(s.session_id));
+  const prior = d.sets.filter((s) => s.slot_id === slotId && s.session_id !== currentSessionId);
   if (!prior.length) return null;
   const latest = prior.reduce((a, b) => (ts(b.logged_at) > ts(a.logged_at) ? b : a));
+  if (ts(d.slotDefaults[slotId]) > ts(latest.logged_at)) return null;
   const ex = d.exById.get(latest.exercise_id);
   return ex && !ex.archived ? ex.id : null;
 }

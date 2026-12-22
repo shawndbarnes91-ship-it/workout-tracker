@@ -30,13 +30,13 @@ to run: static files on GitHub Pages, data in the Supabase free tier.
 | `js/seed.js` | Default categories, exercise library, Workouts A and B (fixed ids) |
 | `js/updates.js` | One-time data updates (the v2 library and routine) |
 | `js/photos.js` | Photo compression, local storage, 30-day meal photo cleanup |
-| `js/workout.js` | Workout tab: session logging, supersets, plates, rest timer hookup |
+| `js/workout.js` | Workout tab: session logging, set rows, supersets, plates |
 | `js/lifting-data.js` | Shared lifting queries (last time, next template, muscle groups) |
 | `js/library.js` | Exercise library, categories, exercise picker |
 | `js/templates.js` | Template editor |
 | `js/cardio.js` | Run and walking pad logs |
 | `js/prs.js` | Personal records for lifts and runs |
-| `js/timer.js` | Rest timer |
+| `js/progression.js` | When to add weight, left and right sides (pure, tested) |
 | `js/diet.js` | Diet tab |
 | `js/supplements.js` | Supplements tab |
 | `js/stats.js` | Stats tab and charts |

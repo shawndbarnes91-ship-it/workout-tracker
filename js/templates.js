@@ -1,9 +1,9 @@
 // Template editor: add, remove and reorder slots, change sets and target reps,
 // set a default exercise, and group or ungroup supersets. Saved at once.
 
-import { save, saveMany } from './db.js';
+import { save, saveMany, getMeta, setMeta } from './db.js';
 import { h, clear, openSheet, field, toast, confirmSheet, segmented, emptyNote, plural, pageHead, icon } from './util.js';
-import { loadLifting, exercisesFor } from './lifting-data.js';
+import { loadLifting, exercisesFor, SLOT_DEFAULTS_KEY } from './lifting-data.js';
 import { TEMPLATE_A } from './seed.js';
 
 let selectedTpl = TEMPLATE_A;
@@ -141,6 +141,7 @@ function openSlotEditor(d, slot, onDone) {
       for (const e of exercisesFor(d, cat.value, s.default_exercise_id)) defEx.append(h('option', { value: e.id }, e.name));
       defEx.value = [...defEx.options].some((o) => o.value === s.default_exercise_id) ? s.default_exercise_id : '';
     };
+    const before = s.default_exercise_id || '';
     cat.addEventListener('change', () => { s.default_exercise_id = null; fillEx(); });
     fillEx();
     const sets = h('input', { class: 'input', type: 'number', inputmode: 'numeric', value: s.sets ?? 3, min: '1' });
@@ -148,15 +149,15 @@ function openSlotEditor(d, slot, onDone) {
     const note = h('input', { class: 'input', type: 'text', value: s.note || '', placeholder: 'Optional note' });
     body.append(
       field('Category', cat),
-      field('Default exercise', defEx, 'Every session starts with this one. With None, the last exercise used here is picked. A swap during a workout counts for that day only.'),
+      field('Default exercise', defEx, 'Used until you log something else here. After that, the exercise you used last comes up first.'),
       field('Sets (or rounds in a superset)', sets),
-      field('Target reps', reps, 'When the top set reaches this, the cue says "Add weight today."'),
+      field('Target reps', reps, 'When every set at your top weight reaches this, the app names the next weight.'),
       field('Note', note),
       h('button', {
         type: 'button',
         class: 'btn btn-primary block',
         onclick: async () => {
-          await save('template_slots', {
+          const saved = await save('template_slots', {
             ...s,
             category_id: cat.value,
             default_exercise_id: defEx.value || null,
@@ -164,6 +165,9 @@ function openSlotEditor(d, slot, onDone) {
             target_reps: parseInt(reps.value, 10) || null,
             note: note.value.trim(),
           });
+          if (saved.default_exercise_id && saved.default_exercise_id !== before) {
+            await setMeta(SLOT_DEFAULTS_KEY, { ...((await getMeta(SLOT_DEFAULTS_KEY, {})) || {}), [saved.id]: saved.updated_at });
+          }
           api.close();
           toast(isNew ? 'Slot added' : 'Slot saved');
           onDone();

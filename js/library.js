@@ -79,7 +79,6 @@ export async function openExerciseEditor({ exercise = null, presetCategoryId = n
     const load = h('select', { class: 'input', value: ex.load_type }, LOAD_TYPES.map((t) => h('option', { value: t.value }, t.label)));
     const bar = h('input', { class: 'input', type: 'number', inputmode: 'decimal', value: ex.bar_lb ?? 45 });
     const barField = field('Bar or sled weight (lb)', bar, 'Used by the plate calculator.');
-    const rest = h('input', { class: 'input', type: 'number', inputmode: 'numeric', value: ex.default_rest_sec ?? 90 });
     const note = h('textarea', { class: 'input', rows: '2', placeholder: 'Seat height, pin position, grip' }, ex.setup_note || '');
     const syncBar = () => { barField.hidden = load.value !== 'plates'; };
     load.addEventListener('change', syncBar);
@@ -94,7 +93,6 @@ export async function openExerciseEditor({ exercise = null, presetCategoryId = n
       field('Name', name),
       field('Load type', load),
       barField,
-      field('Default rest (seconds)', rest),
       field('Setup note', note),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Categories'), h('div', { class: 'check-list' }, catChecks.map((c) => c.row))),
       h('button', {
@@ -110,7 +108,6 @@ export async function openExerciseEditor({ exercise = null, presetCategoryId = n
             name: nm,
             load_type: load.value,
             bar_lb: load.value === 'plates' ? parseFloat(bar.value) || 0 : ex.bar_lb ?? null,
-            default_rest_sec: Math.max(0, parseInt(rest.value, 10) || 0),
             setup_note: note.value.trim(),
             archived: !!ex.archived,
           });

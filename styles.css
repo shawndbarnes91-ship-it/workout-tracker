@@ -1,7 +1,7 @@
 /* Workout Tracker. Dark only. Palette "Graphite and blue".
    One type scale (system font), an 8 px spacing grid, three corner radii. Blue
    (#0A84FF) marks primary actions, the current slot, the active tab and links; gold
-   (#E5C07B) marks records. Filled blue uses #0071E3 so white text keeps 4.5:1. Fixed bars (header, action bar, rest timer, tab bar) respect
+   (#E5C07B) marks records. Filled blue uses #0071E3 so white text keeps 4.5:1. Fixed bars (header, action bar, tab bar) respect
    the iPhone safe areas in Safari and as a home-screen app. */
 
 :root {
@@ -46,7 +46,6 @@
   --head-h: 64px;
   --tabbar-h: 56px;
   --action-h: 72px;
-  --timer-h: 64px;
 
   /* safe areas: the header pads by the top inset (0 in Safari, about 59 px as a home-screen app) */
   --min-top: 0px;
@@ -96,8 +95,6 @@ button { -webkit-user-select: none; user-select: none; }
   gap: 16px;
 }
 body:has(.action-bar) .view { padding-bottom: calc(var(--tabbar-h) + var(--action-h) + var(--safe-bottom) + 32px + var(--toast-h, 0px)); }
-body.timer-on .view { padding-bottom: calc(var(--tabbar-h) + var(--timer-h) + var(--safe-bottom) + 32px + var(--toast-h, 0px)); }
-body.timer-on:has(.action-bar) .view { padding-bottom: calc(var(--tabbar-h) + var(--action-h) + var(--timer-h) + var(--safe-bottom) + 32px + var(--toast-h, 0px)); }
 
 h1 { font-size: var(--t-large); line-height: 1.15; margin: 0; font-weight: 700; letter-spacing: -0.02em; }
 h2 { font-size: var(--t-body); line-height: 1.3; margin: 0; font-weight: 600; }
@@ -543,27 +540,6 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
 .swap-note .btn-text { font-size: var(--t-foot); padding: 0 4px; }
 .setup-note { font-size: var(--t-sub); color: var(--fg-2); background: var(--surface-2); border-radius: var(--r-ctl); padding: 8px 12px; overflow-wrap: anywhere; }
 .setup-note b { color: var(--fg); font-weight: 600; }
-.member-tabs { display: flex; gap: 8px; }
-.member-tab {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 56px;
-  border-radius: var(--r-ctl);
-  border: 1px solid var(--hairline);
-  background: var(--surface-2);
-  color: var(--fg-2);
-  font: inherit;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 6px 8px;
-  cursor: pointer;
-}
-.member-tab .small { font-variant-numeric: tabular-nums; }
-.member-tab.active { border: 2px solid var(--fg); color: var(--fg); }
-.member-name { font-size: var(--t-sub); font-weight: 600; line-height: 1.25; text-align: center; overflow-wrap: anywhere; max-width: 100%; }
 .cue { padding: 12px 16px; border-radius: var(--r-ctl); background: var(--surface-2); font-weight: 600; font-size: var(--t-sub); font-variant-numeric: tabular-nums; }
 .cue-up { background: var(--fg); color: #000; text-align: center; font-size: var(--t-body); }
 .cue-good { box-shadow: inset 0 0 0 1px var(--fg); }
@@ -617,44 +593,6 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
   justify-content: center;
 }
 .action-bar > * { max-width: 608px; }
-
-/* ---------- rest timer ---------- */
-.rest-timer {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--tabbar-h) + var(--safe-bottom));
-  z-index: 28;
-  height: var(--timer-h);
-  background: #161618;
-  border-top: 1px solid var(--hairline);
-  padding: 0 var(--gutter-r) 0 var(--gutter-l);
-  overflow: hidden;
-  animation: rise 0.18s ease-out;
-}
-body:has(.action-bar) .rest-timer { bottom: calc(var(--tabbar-h) + var(--action-h) + var(--safe-bottom)); }
-.timer-bar { position: absolute; left: 0; top: 0; height: 3px; background: var(--fg); transition: width 0.25s linear; }
-.timer-row { display: flex; align-items: center; gap: 8px; max-width: 608px; margin: 0 auto; height: 100%; }
-.timer-time { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; font-size: var(--t-large); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.timer-done { font-size: var(--t-body); font-weight: 600; }
-.timer-label { font-size: 11px; color: var(--fg-2); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
-.timer-btn {
-  flex: none;
-  min-width: 56px;
-  height: var(--tap);
-  padding: 0 12px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--hairline);
-  background: var(--surface-2);
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--t-sub);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.timer-btn:active { background: var(--surface-3); }
 
 /* ---------- tab bar ---------- */
 .tabbar {
@@ -793,8 +731,6 @@ body:has(.action-bar) .rest-timer { bottom: calc(var(--tabbar-h) + var(--action-
 }
 .toast-bar:empty { display: none; }
 body:has(.action-bar) .toast-bar { bottom: calc(var(--tabbar-h) + var(--action-h) + var(--safe-bottom)); }
-body.timer-on .toast-bar { bottom: calc(var(--tabbar-h) + var(--timer-h) + var(--safe-bottom)); }
-body.timer-on:has(.action-bar) .toast-bar { bottom: calc(var(--tabbar-h) + var(--action-h) + var(--timer-h) + var(--safe-bottom)); }
 /* The toast sits in its own band on top of the bottom bars, like one more bar: content
    scrolls under it the way it scrolls under the tab bar, and while it shows the page and
    any open sheet get that much more room at the end, so every control can scroll clear.
@@ -987,8 +923,6 @@ body.toast-on { --toast-h: 88px; }
 }
 
 /* ---------- small additions ---------- */
-.rest-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.rest-grid .btn { padding: 0 4px; font-variant-numeric: tabular-nums; }
 .two-col.three { grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .two-col.three .big-stat { font-size: 20px; }
 .list-row > svg { flex: none; width: 20px; height: 20px; color: var(--accent); }
@@ -1075,5 +1009,50 @@ body.toast-on { --toast-h: 88px; }
    Layout keeps every label inside its control (checked with a wide font at 375 and 402 px);
    this only guards against a font wider than any tested, clipping instead of colliding.
    Zero specificity (:where), so it never overrides a rule written for a specific control. */
-:where(button, .btn, .pill, .seg, .btn-text, .member-tab) { min-width: 0; max-width: 100%; }
+:where(button, .btn, .pill, .seg, .btn-text) { min-width: 0; max-width: 100%; }
 :where(.btn, .pill, .seg) { overflow: hidden; }
+
+/* ---------- set rows (tap a number to change it, tap the circle to log it) ---------- */
+.member + .member { border-top: 1px solid var(--hairline); padding-top: 16px; }
+.set-list { display: flex; flex-direction: column; gap: 8px; }
+.set-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 56px; align-items: center; gap: 8px; }
+.set-n { font-size: var(--t-sub); font-weight: 600; color: var(--fg-2); text-align: center; font-variant-numeric: tabular-nums; }
+.set-cells { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.set-pair { display: flex; align-items: center; gap: 8px; }
+.set-side { flex: none; width: 14px; font-size: var(--t-sub); font-weight: 700; color: var(--fg-2); }
+.set-x { flex: none; color: var(--fg-2); }
+.set-input {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  height: 52px;
+  padding: 0 4px;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--hairline-strong);
+  background: #000;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--t-title);
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.set-input:focus { outline: none; border-color: var(--accent); }
+.set-input::placeholder { color: var(--fg-2); font-size: var(--t-sub); font-weight: 500; }
+.set-input::-webkit-outer-spin-button, .set-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.set-row.done .set-input { background: var(--surface-2); border-color: var(--hairline); }
+.set-row.pr .set-input { color: var(--gold); }
+.set-check { width: 56px; min-height: 52px; align-self: stretch; padding: 0; border: 0; background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation; }
+.set-ring { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--fg-2); color: var(--fg-3); display: inline-flex; align-items: center; justify-content: center; }
+.set-ring svg { width: 22px; height: 22px; }
+.set-row.done .set-ring { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+.set-check:active .set-ring { transform: scale(0.94); }
+.cue-rep { box-shadow: inset 0 0 0 1px var(--fg); }
+.cue-btn { width: 100%; border: 0; font-family: inherit; color: var(--fg); cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; min-height: 52px; }
+.cue-btn.cue-up { color: #000; text-align: left; }
+.cue-fill { flex: none; font-size: var(--t-foot); font-weight: 600; opacity: 0.7; }
+.side-note { margin-top: 0; }
+.pill.fit { flex: none; }
