@@ -1,16 +1,18 @@
-// Diet tab. Deliberately minimal: take or choose a photo, tap On Plan or Off Plan.
-// Shows today's on-plan percentage and the current on-plan streak.
+// Diet tab. Deliberately minimal: one tap logs On plan or Off plan, a photo can be added
+// after. Shows his own plan and meal ideas next to the buttons. No calories, no macros.
 
 import { all, save } from './db.js';
 import { h, clear, toast, openSheet, confirmSheet, pickImage, uuid, nowISO, dateStr, fmtDay, fmtTime, sortBy, ts, emptyNote, plural, pageHead, icon } from './util.js';
+import { loadNote, saveNote, toLines } from './notes.js';
 import { compressImage, storePhoto, mealPhotoPath, photoImg, deletePhoto } from './photos.js';
 
 let rootEl = null;
-let pending = null; // { blob, url } waiting for On Plan / Off Plan
+let justLogged = null; // id of the meal logged a moment ago: offers a photo and Undo
 
 export async function render(root) {
   rootEl = root;
-  const meals = sortBy(await all('meals'), (m) => ts(m.logged_at), true);
+  const [rows, plan, ideas] = await Promise.all([all('meals'), loadNote('plan'), loadNote('ideas')]);
+  const meals = sortBy(rows, (m) => ts(m.logged_at), true);
   clear(root);
 
   const today = dateStr();
@@ -37,32 +39,25 @@ export async function render(root) {
     )
   );
 
-  if (pending) {
-    root.append(
-      h('div', { class: 'card stack' },
-        pending.url ? h('img', { class: 'photo photo-preview', src: pending.url, alt: 'Meal photo' }) : h('div', { class: 'photo photo-missing' }, 'No photo'),
-        h('div', { class: 'section-label' }, 'Was this meal on plan?'),
+  const last = justLogged && meals.find((m) => m.id === justLogged);
+  root.append(
+    h('div', { class: 'card stack' },
+      h('div', { class: 'section-label' }, 'Log a meal'),
+      h('div', { class: 'row gap' },
+        h('button', { type: 'button', class: 'btn btn-primary grow btn-tall', onclick: (e) => logMeal(true, e.currentTarget) }, 'On plan'),
+        h('button', { type: 'button', class: 'btn btn-secondary grow btn-tall', onclick: (e) => logMeal(false, e.currentTarget) }, 'Off plan')),
+      last ? h('div', { class: 'stack just-logged' },
         h('div', { class: 'row gap' },
-          h('button', { type: 'button', class: 'btn btn-primary grow btn-tall', onclick: () => logMeal(true) }, 'On Plan'),
-          h('button', { type: 'button', class: 'btn btn-secondary grow btn-tall', onclick: () => logMeal(false) }, 'Off Plan')
-        ),
-        h('button', { type: 'button', class: 'btn-text block', onclick: () => { dropPending(); render(root); } }, 'Cancel')
-      )
-    );
-  } else {
-    root.append(
-      h('div', { class: 'card stack' },
-        h('div', { class: 'section-label' }, 'Log a meal'),
-        h('button', { type: 'button', class: 'btn btn-primary block btn-tall', onclick: () => choose(true) }, icon('camera'), 'Take photo'),
-        h('button', { type: 'button', class: 'btn btn-secondary block', onclick: () => choose(false) }, icon('image'), 'Choose photo'),
-        h('button', { type: 'button', class: 'btn-text block', onclick: () => { pending = { blob: null, url: null }; render(root); } }, 'Log without a photo')
-      )
-    );
-  }
+          h('span', { class: 'grow small' }, `Logged ${last.on_plan ? 'on plan' : 'off plan'} at ${fmtTime(last.logged_at)}.`),
+          h('button', { type: 'button', class: 'btn-text', onclick: () => undoLog(last) }, 'Undo')),
+        last.photo_path ? null : photoButtons(last)) : null),
+    noteCard('plan', 'My plan', plan, 'Write your plan in a few short lines. It stays here next to the buttons.'),
+    noteCard('ideas', 'Ideas', ideas, 'Save your go-to meals here for when you are not sure what to eat.')
+  );
 
   root.append(h('div', { class: 'section-label' }, 'Recent meals'));
   if (!meals.length) {
-    root.append(h('div', { class: 'card' }, emptyNote('No meals logged yet. Snap a photo, then tap On Plan or Off Plan.')));
+    root.append(h('div', { class: 'card' }, emptyNote('No meals logged yet. Tap On plan or Off plan after you eat.')));
     return;
   }
   const byDay = new Map();
@@ -88,35 +83,68 @@ function mealTile(m) {
   );
 }
 
-function dropPending() {
-  if (pending && pending.url) URL.revokeObjectURL(pending.url);
-  pending = null;
+/** A short list he writes himself, one line each. */
+function noteCard(key, title, lines, empty) {
+  return h('div', { class: 'card stack' },
+    h('div', { class: 'row' },
+      h('div', { class: 'section-label grow' }, title),
+      h('button', { type: 'button', class: 'btn-text', 'aria-label': `${lines.length ? 'Edit' : 'Write'} ${title}`, onclick: () => editNote(key, title, lines) }, lines.length ? 'Edit' : 'Write')),
+    lines.length ? h('ul', { class: 'note-lines' }, lines.map((x) => h('li', null, x))) : h('p', { class: 'muted small' }, empty));
 }
 
-async function choose(camera) {
+function editNote(key, title, lines) {
+  openSheet(title, (body, api) => {
+    const text = h('textarea', { class: 'input', rows: '8', 'aria-label': title, value: lines.join('\n') });
+    body.append(text, h('button', {
+      type: 'button',
+      class: 'btn btn-primary block',
+      onclick: async () => {
+        await saveNote(key, toLines(text.value));
+        api.close();
+        toast('Saved');
+        render(rootEl);
+      },
+    }, 'Save'));
+  }, { subtitle: 'One line each' });
+}
+
+function photoButtons(m, done) {
+  const pick = (camera) => async () => { if (await addPhoto(m, camera) && done) done(); };
+  return h('div', { class: 'row gap' },
+    h('button', { type: 'button', class: 'btn btn-secondary grow', onclick: pick(true) }, icon('camera'), 'Take photo'),
+    h('button', { type: 'button', class: 'btn btn-secondary grow', onclick: pick(false) }, icon('image'), 'Choose'));
+}
+
+/** Adds a photo to a meal that is already logged. */
+async function addPhoto(m, camera) {
   const file = await pickImage({ camera });
-  if (!file) return;
+  if (!file) return false;
   try {
-    const blob = await compressImage(file);
-    dropPending();
-    pending = { blob, url: URL.createObjectURL(blob) };
+    const path = mealPhotoPath(m.id);
+    await storePhoto(path, await compressImage(file));
+    await save('meals', { ...m, photo_path: path, photo_deleted_at: null });
   } catch (e) {
     toast(e.message || 'Could not use that photo.');
-    return;
+    return false;
   }
+  toast('Photo added');
+  render(rootEl);
+  return true;
+}
+
+async function logMeal(onPlan, btn) {
+  btn.disabled = true;
+  const m = await save('meals', { id: uuid(), logged_at: nowISO(), on_plan: onPlan, photo_path: null, photo_deleted_at: null });
+  justLogged = m.id;
+  toast(onPlan ? 'Logged: on plan' : 'Logged: off plan');
   render(rootEl);
 }
 
-async function logMeal(onPlan) {
-  const id = uuid();
-  let photoPath = null;
-  if (pending && pending.blob) {
-    photoPath = mealPhotoPath(id);
-    await storePhoto(photoPath, pending.blob);
-  }
-  await save('meals', { id, logged_at: nowISO(), on_plan: onPlan, photo_path: photoPath, photo_deleted_at: null });
-  dropPending();
-  toast(onPlan ? 'Logged: on plan' : 'Logged: off plan');
+async function undoLog(m) {
+  if (m.photo_path) await deletePhoto(m.photo_path);
+  await save('meals', { ...m, deleted: true });
+  justLogged = null;
+  toast('Removed');
   render(rootEl);
 }
 
@@ -125,17 +153,18 @@ function openMeal(m) {
     const hasPhoto = m.photo_path && !m.photo_deleted_at;
     body.append(
       hasPhoto ? photoImg(m.photo_path, 'photo photo-preview', 'Meal photo') : h('p', { class: 'muted' }, m.photo_deleted_at ? 'The photo was removed after 30 days. The record stays.' : 'No photo.'),
+      ...(m.photo_path ? [] : [photoButtons(m, () => api.close())]),
       h('div', { class: 'row gap' },
         h('button', {
           type: 'button',
           class: m.on_plan ? 'btn btn-primary grow' : 'btn btn-secondary grow',
           onclick: async () => { await save('meals', { ...m, on_plan: true }); api.close(); render(rootEl); },
-        }, 'On Plan'),
+        }, 'On plan'),
         h('button', {
           type: 'button',
           class: !m.on_plan ? 'btn btn-primary grow' : 'btn btn-secondary grow',
           onclick: async () => { await save('meals', { ...m, on_plan: false }); api.close(); render(rootEl); },
-        }, 'Off Plan')
+        }, 'Off plan')
       ),
       h('button', {
         type: 'button',
