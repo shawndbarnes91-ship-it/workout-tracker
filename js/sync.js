@@ -8,7 +8,8 @@ import {
   TABLES, OPTIONAL_COLUMNS, pick, getMany, outboxAll, outboxAck, outboxCount, applyRemote,
   getMeta, setMeta, allBlobs, deleteBlob,
 } from './db.js';
-import { on, emit, h, ts } from './util.js';
+import { on, emit, h, ts, nowISO } from './util.js';
+import { nextUnsavedSince, shouldWarn } from './unsaved.js';
 
 export const SUPABASE_JS_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 export const configured = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
@@ -48,23 +49,31 @@ export function getState() {
   return { ...state };
 }
 
-/** A sync error in plain words. */
-export function plainError(msg) {
-  const m = String(msg || '');
-  if (!m) return '';
-  if (/failed to fetch|networkerror|load failed|network|timed? ?out|offline/i.test(m)) return 'Could not reach the server. Check your connection and try again.';
-  if (/jwt|api ?key|invalid key|401|403|permission denied|row-level security/i.test(m)) return 'The server refused the request. Check the Supabase key in config.js.';
-  if (/does not exist|could not find|schema cache/i.test(m)) return 'The server is missing a table or column. Run schema.sql and the files in migrations/ in Supabase.';
-  return `Something went wrong: ${m}`;
-}
-
 function setState(patch) {
   state = { ...state, ...patch };
   renderStatus();
   emit('sync-state', getState());
 }
 
+const UNSAVED_KEY = 'unsaved_since';
+
 async function pendingCount() {
+  const n = await countPending();
+  const since = await getMeta(UNSAVED_KEY);
+  const next = nextUnsavedSince(n, since, nowISO());
+  if (next !== (since || null)) await setMeta(UNSAVED_KEY, next);
+  return n;
+}
+
+/** { count, since } when something has waited a day or more to be saved online, else null. */
+export async function overdueUnsaved() {
+  if (!configured) return null;
+  const count = await pendingCount();
+  const since = await getMeta(UNSAVED_KEY);
+  return shouldWarn(count, since, Date.now()) ? { count, since } : null;
+}
+
+async function countPending() {
   const n = await outboxCount();
   if (!configured) return n;
   const blobs = await allBlobs();

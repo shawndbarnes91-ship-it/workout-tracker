@@ -13,7 +13,8 @@ import { runPace, runPrIds } from './prs.js';
 import { PRIORITY_GROUPS } from './seed.js';
 import { renderProgress } from './progress.js';
 import { exportAll } from './export.js';
-import { configured, getState, syncNow, plainError } from './sync.js';
+import { configured, getState, syncNow } from './sync.js';
+import { plainError } from './unsaved.js';
 import { dailyBurn, sessionsForBurn, fmtKcal, NEAT_FACTOR } from './calories.js';
 import { oneBodyweightPerDay, bodyFatByDate } from './body.js';
 

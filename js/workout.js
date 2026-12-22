@@ -20,6 +20,8 @@ import { renderLibrary, openExerciseEditor, openExercisePicker } from './library
 import { renderTemplates } from './templates.js';
 import { renderCardio, walkCard } from './cardio.js';
 import { runUpdates } from './updates.js';
+import { overdueUnsaved, syncNow, getState } from './sync.js';
+import { plainError } from './unsaved.js';
 
 const PLATES = [45, 35, 25, 10, 5, 2.5];
 const CURSOR_KEY = 'session_cursor';
@@ -41,7 +43,7 @@ export async function render(root) {
   const d = await loadLifting();
   const active = sortBy(d.sessions.filter((s) => !s.ended_at), (s) => ts(s.started_at), true)[0];
   if (active) return renderSession(root, d, active);
-  return renderHome(root, d, await all('runs'));
+  return renderHome(root, d, await all('runs'), await overdueUnsaved());
 }
 
 const rerender = () => rootEl && render(rootEl);
@@ -62,7 +64,34 @@ function groupSlots(slots) {
   return blocks;
 }
 
-function renderHome(root, d, cardio) {
+/** Shown when something has waited a day or more to be saved online. */
+function unsavedBanner({ count, since }) {
+  const why = h('p', { class: 'small', role: 'status' });
+  const btn = h('button', {
+    type: 'button',
+    class: 'btn btn-secondary block',
+    onclick: async () => {
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      if (navigator.onLine) await syncNow();
+      if (!(await overdueUnsaved())) {
+        toast('Everything is saved');
+        return rerender();
+      }
+      const st = getState();
+      why.textContent = navigator.onLine ? plainError(st.error) || 'Still saving. Try again in a minute.' : 'This phone is offline. Connect, then try again.';
+      btn.disabled = false;
+      btn.textContent = 'Try again';
+      return null;
+    },
+  }, 'Save now');
+  return h('div', { class: 'card stack unsaved-card', role: 'alert' },
+    h('div', { class: 'card-title' }, 'Not saved online yet'),
+    h('p', { class: 'small' }, `${plural(count, 'change')} ${count === 1 ? 'has' : 'have'} been waiting since ${fmtDay(since)}. ${count === 1 ? 'It is' : 'They are'} only on this phone for now.`),
+    why, btn);
+}
+
+function renderHome(root, d, cardio, unsaved) {
   const suggested = suggestedTemplateId(d);
   const choice = override || suggested;
   const lastAB = sortBy(d.sessions.filter((s) => s.template_id), (s) => ts(s.started_at), true)[0];
@@ -91,7 +120,7 @@ function renderHome(root, d, cardio) {
 
   root.append(
     pageHead({ title: 'Workout' }),
-    ...[installHint()].filter(Boolean),
+    ...[unsaved ? unsavedBanner(unsaved) : null, installHint()].filter(Boolean),
     h('div', { class: 'card' },
       h('div', { class: 'section-label' }, 'Next up'),
       segmented(options, choice, (v) => {

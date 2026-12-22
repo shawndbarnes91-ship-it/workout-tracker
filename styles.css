@@ -1064,3 +1064,9 @@ body.toast-on { --toast-h: 88px; }
 .walk-bar span { display: block; height: 100%; border-radius: 5px; background: var(--accent-fill); }
 .walk-own .input { flex: 1 1 0; min-width: 0; }
 .walk-own .btn { flex: none; min-width: 88px; }
+
+/* ---------- not saved for a day ---------- */
+.unsaved-card { border-color: var(--gold); }
+.unsaved-card .card-title { color: var(--gold); }
+.unsaved-card p { margin: 0; }
+.unsaved-card p:empty { display: none; }

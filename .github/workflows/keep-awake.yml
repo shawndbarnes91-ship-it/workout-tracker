@@ -1,0 +1,40 @@
+name: Keep the database awake
+
+# The free database goes to sleep after a week without use. This reads one id every other
+# day so it stays awake. It uses the public settings the app already serves in config.js,
+# writes nothing, and prints only a status code. A failed run means the database did not answer.
+
+on:
+  schedule:
+    - cron: '23 14 */2 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read one id
+        run: |
+          cp config.js "$RUNNER_TEMP/config.mjs"
+          cat > "$RUNNER_TEMP/check.mjs" <<'EOF'
+          import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.mjs';
+          const url = `${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/exercises?select=id&limit=1`;
+          for (let i = 1; i <= 4; i++) {
+            let status = 'no answer';
+            try {
+              const res = await fetch(url, { headers: { apikey: SUPABASE_ANON_KEY }, signal: AbortSignal.timeout(20000) });
+              status = res.status;
+              if (res.ok) { console.log('Database is awake.'); process.exit(0); }
+            } catch (e) { /* tried again below */ }
+            console.log(`Try ${i}: ${status}`);
+            if (i < 4) await new Promise((r) => setTimeout(r, 30000));
+          }
+          console.log('The database did not answer. Open the Supabase dashboard and restore the project.');
+          process.exit(1);
+          EOF
+          node "$RUNNER_TEMP/check.mjs"
