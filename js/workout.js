@@ -19,6 +19,7 @@ import { startRest, stop as stopRest, primeAudio } from './timer.js';
 import { renderLibrary, openExerciseEditor, openExercisePicker } from './library.js';
 import { renderTemplates } from './templates.js';
 import { renderCardio } from './cardio.js';
+import { runUpdates } from './updates.js';
 
 const PLATES = [45, 35, 25, 10, 5, 2.5];
 const CURSOR_KEY = 'session_cursor';
@@ -75,7 +76,10 @@ function renderHome(root, d) {
     preview.append(h('p', { class: 'muted small' }, 'No template. Add any exercises as you go.'));
   } else {
     blocksForTemplate(d, choice).forEach((b, i) => {
-      const names = b.slots.map((s) => (d.catById.get(s.category_id) || {}).name || 'Slot').join(' + ');
+      const names = b.slots.map((s) => {
+        const ex = d.exById.get(plannedExercise(d, { slot: s, catId: s.category_id }, { id: null }));
+        return ex ? ex.name : (d.catById.get(s.category_id) || {}).name || 'Slot';
+      }).join(' + ');
       const s0 = b.slots[0];
       const n = Math.max(1, parseInt(s0.sets, 10) || 1);
       const detail = b.slots.length > 1 ? plural(n, 'round') : `${plural(n, 'set')}${s0.target_reps ? ` × ${s0.target_reps}` : ''}`;
@@ -431,6 +435,7 @@ function discardButton(session, sSets) {
 async function discardSession(session, sSets) {
   await saveMany('sets', sSets.map((s) => ({ ...s, deleted: true })));
   await save('sessions', { ...session, deleted: true });
+  await runUpdates();
   stopRest();
   cursor = null;
   await setMeta(CURSOR_KEY, null);
@@ -451,6 +456,7 @@ async function finishSession(d, session, sSets, blocks) {
   }
   const ended = { ...session, ended_at: nowISO() };
   await save('sessions', ended);
+  await runUpdates(); // held back while this workout was open
   stopRest();
   cursor = null;
   await setMeta(CURSOR_KEY, null);

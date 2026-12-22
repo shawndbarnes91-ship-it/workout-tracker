@@ -455,7 +455,7 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
 .step-btn-small { width: var(--tap); flex: none; }
 
 /* ---------- workout ---------- */
-.preview-row { display: flex; align-items: center; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--hairline); font-size: var(--t-sub); }
+.preview-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--hairline); font-size: var(--t-sub); }
 .preview-row:last-child { border-bottom: 0; }
 .preview-row .muted { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .slot-num {

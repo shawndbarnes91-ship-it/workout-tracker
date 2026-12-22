@@ -28,6 +28,7 @@ to run: static files on GitHub Pages, data in the Supabase free tier.
 | `js/db.js` | IndexedDB layer and the sync outbox |
 | `js/sync.js` | Sync engine and the sync indicator |
 | `js/seed.js` | Default categories, exercise library, Workouts A and B (fixed ids) |
+| `js/updates.js` | One-time data updates (the v2 library and routine) |
 | `js/photos.js` | Photo compression, local storage, 30-day meal photo cleanup |
 | `js/workout.js` | Workout tab: session logging, supersets, plates, rest timer hookup |
 | `js/lifting-data.js` | Shared lifting queries (last time, next template, muscle groups) |

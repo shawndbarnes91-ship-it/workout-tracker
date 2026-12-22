@@ -3,6 +3,7 @@
 
 import { openDB } from './db.js';
 import { seedIfNeeded } from './seed.js';
+import { runUpdates } from './updates.js';
 import { start as startSync, mountStatus } from './sync.js';
 import { cleanupOldMealPhotos } from './photos.js';
 import { initTimer } from './timer.js';
@@ -101,6 +102,7 @@ async function boot() {
   }
   await openDB();
   await seedIfNeeded();
+  await runUpdates();
   initTimer();
   mountStatus(document.getElementById('sync-status'));
   dockSyncStatus();

@@ -154,6 +154,18 @@ export async function insertSeed(table, rows) {
   return fresh.length;
 }
 
+/** Write rows with their own updated_at (one-time updates) and queue them for sync. */
+export async function putStamped(table, rows) {
+  if (!rows.length) return;
+  const db = await openDB();
+  const tx = db.transaction([table, 'outbox'], 'readwrite');
+  for (const r of rows) {
+    tx.objectStore(table).put(pick(table, r));
+    tx.objectStore('outbox').put({ key: `${table}:${r.id}`, table, id: r.id, queued_at: nowISO() });
+  }
+  await txDone(tx);
+}
+
 /* ---------- sync support ---------- */
 
 /** Apply pulled rows with last-write-wins on updated_at. Returns how many changed locally. */
