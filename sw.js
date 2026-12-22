@@ -3,7 +3,7 @@
 // deploy shows up on the next launch; the cached copy is used when offline. The
 // pinned CDN libraries are cache first. Bump VERSION whenever app files change.
 
-const VERSION = 'v9';
+const VERSION = 'v10';
 const NETWORK_TIMEOUT_MS = 4000; // slow gym signal: fall back to the cached copy
 const SHELL_CACHE = `wt-shell-${VERSION}`;
 const CDN_CACHE = 'wt-cdn-v1';
@@ -27,6 +27,7 @@ const SHELL_FILES = [
   './js/sync.js',
   './js/photos.js',
   './js/progression.js',
+  './js/walking.js',
   './js/prs.js',
   './js/lifting-data.js',
   './js/library.js',

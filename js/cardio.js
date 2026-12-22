@@ -1,5 +1,5 @@
-// Run log and walking pad log. Runs: date, duration, distance, notes; pace is
-// calculated. Walking pad: miles only (no duration, no pace).
+// Walking card and log, and the run log. Runs: date, duration, distance, notes; pace is
+// calculated. Walking: miles only (no duration, no pace), saved as type 'walking_pad'.
 
 import { all, save, remove } from './db.js';
 import {
@@ -9,6 +9,7 @@ import {
 import { weightOn, cardioKcal, fmtKcal } from './calories.js';
 import { oneBodyweightPerDay } from './body.js';
 import { runPace, runRecords, detectRunPRs } from './prs.js';
+import { walkStats, WALK_GOAL_MI } from './walking.js';
 
 export async function loadCardio() {
   const runs = await all('runs');
@@ -29,6 +30,37 @@ export function padWeeks(entries) {
     thisWeek: milesBetween(entries, 'walking_pad', thisWeek, addDays(thisWeek, 7)),
     lastWeek: milesBetween(entries, 'walking_pad', lastWeek, thisWeek),
   };
+}
+
+/** Today's miles against the goal, with one-tap amounts. */
+export function walkCard(entries, { onDone, onHistory }) {
+  const { today, perDay, before } = walkStats(entries);
+  const left = round2(WALK_GOAL_MI - today);
+  const log = async (mi) => {
+    const miles = round2(mi);
+    if (!(miles > 0) || miles > 50) return toast('Enter the miles you walked.');
+    await save('runs', { type: 'walking_pad', date: todayStr(), distance_mi: miles, duration_sec: null, notes: '' });
+    toast(`Added ${miles} mi. ${round2(today + miles)} today.`);
+    return onDone();
+  };
+  const own = h('input', { class: 'input', type: 'number', inputmode: 'decimal', step: 'any', min: '0', placeholder: 'Other miles', 'aria-label': 'Other miles' });
+  return h('div', { class: 'card stack walk-card' },
+    h('div', { class: 'row walk-head' },
+      h('div', { class: 'section-label grow' }, 'Walking today'),
+      h('button', { type: 'button', class: 'btn-text', onclick: onHistory }, 'All walks')),
+    h('div', { class: 'walk-line' },
+      h('span', { class: 'big-stat' }, `${today} mi`),
+      h('span', { class: 'muted small' }, left > 0 ? `${left} to go of ${WALK_GOAL_MI}` : `Goal of ${WALK_GOAL_MI} reached`)),
+    h('div', { class: 'walk-bar', role: 'progressbar', 'aria-label': 'Miles today', 'aria-valuemin': '0', 'aria-valuemax': String(WALK_GOAL_MI), 'aria-valuenow': String(Math.min(today, WALK_GOAL_MI)) },
+      h('span', { style: `width:${Math.min(100, (today / WALK_GOAL_MI) * 100)}%` })),
+    h('div', { class: 'row gap' }, [0.5, 1, 2].map((mi) => h('button', {
+      type: 'button', class: 'btn btn-secondary grow', 'aria-label': `Add ${mi} miles`,
+      onclick: async (e) => { const b = e.currentTarget; b.disabled = true; await log(mi); b.disabled = false; },
+    }, `+${mi}`))),
+    h('div', { class: 'row gap walk-own' }, own, h('button', { type: 'button', class: 'btn btn-secondary', onclick: () => log(parseFloat(own.value)) }, 'Add')),
+    h('div', { class: 'muted small' }, perDay == null
+      ? 'Your 7 day average shows here after the first walk.'
+      : `Last 7 days: ${perDay} mi a day${before == null ? '' : `, ${before} the week before`}. Building to ${WALK_GOAL_MI}.`));
 }
 
 function cardioForm(type, entry, onSubmit, submitLabel) {
@@ -89,7 +121,7 @@ function entryRow(r, onEdit) {
 }
 
 export function openCardioEditor(entry, onDone) {
-  openSheet(entry.type === 'run' ? 'Edit run' : 'Edit walking pad', (body, api) => {
+  openSheet(entry.type === 'run' ? 'Edit run' : 'Edit walk', (body, api) => {
     body.append(
       cardioForm(entry.type, entry, async (row) => {
         await save('runs', row);
@@ -119,7 +151,7 @@ export async function renderCardio(root, type, onBack) {
   const mine = entries.filter((r) => r.type === type);
   clear(root);
   root.append(
-    pageHead({ title: type === 'run' ? 'Run' : 'Walking pad', back: onBack, backLabel: 'Workout' })
+    pageHead({ title: type === 'run' ? 'Run' : 'Walking', back: onBack, backLabel: 'Workout' })
   );
 
   if (type === 'run') {
@@ -150,7 +182,7 @@ export async function renderCardio(root, type, onBack) {
     const beat = w.thisWeek >= w.lastWeek && w.lastWeek > 0;
     root.append(
       h('div', { class: 'card' },
-        h('div', { class: 'section-label' }, last ? `Last entry · ${fmtDay(last.date)}` : 'No walking pad entries yet'),
+        h('div', { class: 'section-label' }, last ? `Last entry · ${fmtDay(last.date)}` : 'No walks logged yet'),
         last ? h('div', { class: 'big-stat' }, `${round2(last.distance_mi)} mi`) : null,
         h('div', { class: 'two-col' },
           h('div', null, h('div', { class: 'stat-label' }, 'This week'), h('div', { class: 'big-stat' }, `${round2(w.thisWeek)} mi`)),
@@ -172,10 +204,10 @@ export async function renderCardio(root, type, onBack) {
         await save('runs', row);
         const w = weightOn(oneBodyweightPerDay(await all('bodyweight')), row.date);
         const kcal = w != null ? ` · about ${fmtKcal(cardioKcal(w, row))} kcal` : '. Log bodyweight to estimate calories.';
-        toast(`${type === 'run' ? 'Run saved' : 'Walking pad saved'}${kcal}`);
+        toast(`${type === 'run' ? 'Run saved' : 'Walk saved'}${kcal}`);
         if (prs.length) recordBanner(`New record: ${prs[0].text.replace(/^Longest run: /, 'longest run ').replace(/^Best pace: /, 'best pace ')}`, prs.slice(1).map((p) => p.text).join(' · ') || null);
         onBack();
-      }, type === 'run' ? 'Save run' : 'Save walking pad')
+      }, type === 'run' ? 'Save run' : 'Save walk')
     ),
     h('div', { class: 'section-label' }, 'Recent'),
     mine.length ? h('div', { class: 'list card' }, mine.slice(0, 15).map((r) => entryRow(r, (e) => openCardioEditor(e, rerender)))) : h('div', { class: 'card' }, emptyNote('Nothing logged yet.'))

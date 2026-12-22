@@ -18,7 +18,7 @@ import { detectPRs, prSetIds } from './prs.js';
 import { advise, history, isSided, sidesOf, trailingSide, weakerSide } from './progression.js';
 import { renderLibrary, openExerciseEditor, openExercisePicker } from './library.js';
 import { renderTemplates } from './templates.js';
-import { renderCardio } from './cardio.js';
+import { renderCardio, walkCard } from './cardio.js';
 import { runUpdates } from './updates.js';
 
 const PLATES = [45, 35, 25, 10, 5, 2.5];
@@ -41,7 +41,7 @@ export async function render(root) {
   const d = await loadLifting();
   const active = sortBy(d.sessions.filter((s) => !s.ended_at), (s) => ts(s.started_at), true)[0];
   if (active) return renderSession(root, d, active);
-  return renderHome(root, d);
+  return renderHome(root, d, await all('runs'));
 }
 
 const rerender = () => rootEl && render(rootEl);
@@ -62,7 +62,7 @@ function groupSlots(slots) {
   return blocks;
 }
 
-function renderHome(root, d) {
+function renderHome(root, d, cardio) {
   const suggested = suggestedTemplateId(d);
   const choice = override || suggested;
   const lastAB = sortBy(d.sessions.filter((s) => s.template_id), (s) => ts(s.started_at), true)[0];
@@ -107,11 +107,9 @@ function renderHome(root, d) {
         onclick: () => startSession(choice === 'free' ? null : choice),
       }, `Start ${choice === 'free' ? 'Freestyle' : templateLabel(d, choice)}`)
     ),
-    h('div', { class: 'section-label' }, 'Log cardio'),
-    h('div', { class: 'row gap' },
-      h('button', { type: 'button', class: 'btn btn-secondary grow', onclick: () => { view = 'run'; rerender(); } }, icon('run'), 'Run'),
-      h('button', { type: 'button', class: 'btn btn-secondary grow', onclick: () => { view = 'walking_pad'; rerender(); } }, icon('walk'), 'Walking pad')
-    ),
+    walkCard(cardio, { onDone: rerender, onHistory: () => { view = 'walking_pad'; rerender(); } }),
+    h('div', { class: 'list card' },
+      h('button', { type: 'button', class: 'list-row nav', onclick: () => { view = 'run'; rerender(); } }, icon('run', 'lead'), h('span', { class: 'grow' }, 'Log a run'))),
     h('div', { class: 'section-label' }, 'Recent workouts'),
     recent.length
       ? h('div', { class: 'list card' }, recent.map((s) => {
@@ -136,6 +134,12 @@ async function startSession(templateId) {
   rerender();
 }
 
+function setText(s) {
+  const sides = sidesOf(s);
+  const one = (x) => `${fmtLb(x.w)} × ${x.r}`;
+  return sides ? `L ${one(sides.left)}, R ${one(sides.right)}` : `${fmtLb(s.weight_lb)} × ${s.reps}`;
+}
+
 function openSessionDetail(d, session) {
   const prIds = prSetIds(d.sets);
   const sets = sortBy(d.sets.filter((x) => x.session_id === session.id), (x) => ts(x.logged_at));
@@ -150,7 +154,7 @@ function openSessionDetail(d, session) {
     body.append(
       ...byEx.map((g) => h('div', { class: 'detail-block' },
         h('div', { class: 'strong' }, (d.exById.get(g.exId) || {}).name || 'Exercise'),
-        h('div', { class: 'chips' }, g.sets.map((s) => h('span', { class: 'chip' + (prIds.has(s.id) ? ' chip-pr' : '') }, `${fmtLb(s.weight_lb)} × ${s.reps}`)))
+        h('div', { class: 'chips' }, g.sets.map((s) => h('span', { class: 'chip' + (prIds.has(s.id) ? ' chip-pr' : '') }, setText(s))))
       )),
       h('button', {
         type: 'button',
