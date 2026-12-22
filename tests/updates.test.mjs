@@ -1,7 +1,7 @@
 // Run with: node tests/updates.test.mjs   (no dependencies)
 import assert from 'node:assert/strict';
 import { seedRows, fid, TEMPLATE_A, TEMPLATE_B } from '../js/seed.js';
-import { planV2, V2_TS, RETIRED_A, ARCHIVE_COUNT } from '../js/updates.js';
+import { planV2, planIncline, V2_TS, RETIRED_A, ARCHIVE_COUNT } from '../js/updates.js';
 
 const t = (name, fn) => { fn(); console.log('ok', name); };
 const later = '2027-01-01T00:00:00.000Z';
@@ -59,4 +59,17 @@ t('a second run changes nothing, and a later edit by hand wins', () => {
   a.exercises = a.exercises.map((x) => (x.id === fid('e', 2) ? { ...x, archived: false, updated_at: later } : x));
   assert.equal(planV2(a).exercises.length, 0);
   assert.ok(Date.parse(V2_TS) < Date.now() + 864e5);
+});
+
+t('Workout A starts with Incline Dumbbell Press; B and everything else stay', () => {
+  const s = start();
+  const v2 = apply(s, planV2(s));
+  const p = planIncline(v2);
+  assert.deepEqual(p.exercises.map((x) => [x.name, x.archived, x.deleted]), [['Plate-Loaded Incline Press', true, false]]);
+  assert.deepEqual(p.template_slots.map((x) => [x.template_id, x.position, x.default_exercise_id, x.sets, x.target_reps]), [[TEMPLATE_A, 1, fid('e', 37), 3, 10]]);
+  const a = apply(v2, p);
+  assert.ok(Object.values(planIncline(a)).every((rows) => !rows.length));
+  assert.ok(Object.values(planV2(a)).every((rows) => !rows.length));
+  const byHand = { ...v2, template_slots: v2.template_slots.map((x) => (x.id === fid('b', 21) ? { ...x, default_exercise_id: fid('e', 41) } : x)) };
+  assert.equal(planIncline(byHand).template_slots.length, 0);
 });

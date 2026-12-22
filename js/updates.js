@@ -109,16 +109,34 @@ export function planV2({ exercises, exercise_categories, template_slots }) {
   return { exercises: ex, exercise_categories: links, template_slots: slots };
 }
 
-/** Runs once per device. Waits while a workout is open, so its slots never change midway. */
+export const INCLINE_TS = '2026-12-22T05:06:00.000Z';
+
+/** His gym has no Plate-Loaded Incline Press: archive it, and start Workout A with Incline Dumbbell Press (pure). */
+export function planIncline({ exercises, template_slots }) {
+  const older = (r) => !r.deleted && Date.parse(r.updated_at) < Date.parse(INCLINE_TS);
+  return {
+    exercises: exercises.filter((r) => r.id === e(40) && !r.archived && older(r))
+      .map((r) => ({ ...r, archived: true, updated_at: INCLINE_TS })),
+    template_slots: template_slots.filter((s) => s.id === fid('b', 21) && s.default_exercise_id === e(40) && older(s))
+      .map((s) => ({ ...s, default_exercise_id: e(37), updated_at: INCLINE_TS })),
+  };
+}
+
+// In order; each runs once per device.
+const UPDATES = [[V2_KEY, planV2], ['update_incline', planIncline]];
+
+/** Runs what this device has not run yet. Waits while a workout is open, so its slots never change midway. */
 export async function runUpdates() {
-  if (await getMeta(V2_KEY)) return false;
-  if ((await all('sessions')).some((s) => !s.ended_at)) return false;
+  const due = [];
+  for (const u of UPDATES) if (!(await getMeta(u[0]))) due.push(u);
+  if (!due.length || (await all('sessions')).some((s) => !s.ended_at)) return false;
   const opt = { includeDeleted: true };
-  const [exercises, exercise_categories, template_slots] = await Promise.all([
-    all('exercises', opt), all('exercise_categories', opt), all('template_slots', opt),
-  ]);
-  const plan = planV2({ exercises, exercise_categories, template_slots });
-  for (const table of ['exercises', 'exercise_categories', 'template_slots']) await putStamped(table, plan[table]);
-  await setMeta(V2_KEY, new Date().toISOString());
+  for (const [key, planOf] of due) {
+    const [exercises, exercise_categories, template_slots] = await Promise.all([
+      all('exercises', opt), all('exercise_categories', opt), all('template_slots', opt),
+    ]);
+    for (const [table, rows] of Object.entries(planOf({ exercises, exercise_categories, template_slots }))) await putStamped(table, rows);
+    await setMeta(key, new Date().toISOString());
+  }
   return true;
 }
